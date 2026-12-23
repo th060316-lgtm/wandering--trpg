@@ -528,8 +528,8 @@ button:focus-visible,select:focus-visible,summary:focus-visible,[tabindex]:focus
 
   <div class="c" id="uxBattleBoardCard">
     <div class="row" style="justify-content:space-between;margin-bottom:8px">
-      <h2 id="battleBoardTitle">7区画戦場</h2>
-      <span class="s" id="battleBoardHelp">標準移動1区画／高速・間合いで2区画。乱戦・射程・位置を表示</span>
+      <h2 id="battleBoardTitle">横視点 8列×3行戦場</h2>
+      <span class="s" id="battleBoardHelp">味方3列・中立2列・敵3列。セルを選び、移動・射程・占有を実座標で判定</span>
     </div>
     <details id="uxBattleQuickGuide"><summary>初めての戦闘：8列×3行の見方</summary><p>左3列＝味方、中央2列＝中立、右3列＝敵。味方の駒を選び、移動したい空きマスを押して移動指示を出します。縦方向も移動可能。射程は距離と障害物で判定されるため、攻撃不能なら位置を変えましょう。</p><p>戦闘開始時は「攻撃/接近の案をセットする」で候補を確認し、問題なければ「選択した行動で1ターン実行」。提案は安全を保証しません。撤退・交渉も状況次第で選べます。</p></details>
     <div class="v6-board-wrap"><div id="board" class="lanes"></div></div>
@@ -661,15 +661,6 @@ button:focus-visible,select:focus-visible,summary:focus-visible,[tabindex]:focus
 const SAVE_KEY="wander_trpg_v300_f1dev_html"; // V2.0 keeps its saves separate; previous versions are read-only migration inputs
 const SAVE_VERSION=11; // V1.7 candidate: v9→v10 adds v17* world-memory fields; old keys preserved for migration
 const V17_LIMITS={maxEvents:200,maxKnown:120,maxContracts:40,maxArchiveExport:80,maxRumorTransit:80,maxFestivals:12};
-const LANES=[
-  {id:0,name:"味方後衛",terrain:"援護"},
-  {id:1,name:"味方中衛",terrain:"均衡"},
-  {id:2,name:"味方前衛",terrain:"防壁"},
-  {id:3,name:"中立戦域",terrain:"乱戦"},
-  {id:4,name:"敵前衛",terrain:"防壁"},
-  {id:5,name:"敵中衛",terrain:"均衡"},
-  {id:6,name:"敵後衛",terrain:"援護"},
-];
 const ACTIONS={attack:"攻撃",defend:"防御",protect:"かばう",move:"移動",intercept:"持ちこたえ"};
 const EXPLORE_EVENTS=[
   {id:"trail",name:"獣道の痕跡",text:"敵の足跡と新しい枝折れを見つけた。"},
@@ -704,9 +695,9 @@ const EXPLORE_EVENTS=[
   {id:"post_tollwatch",name:"料金所の高台",text:"料金所跡の高台から街道を見渡せそうだ。"},
 ];
 const QUEST_PROFILE={
-  "護衛":{desc:"食料輸送路の敵を排除し、荷を拠点へ届ける。完遂帰還で世界の物流・供給が改善。",enemyBase:2,enemyDistance:0,fatigue:0,rewardGrowth:0},
+  "護衛":{desc:"食料輸送路の安全を確保し、荷を拠点へ届ける。完遂帰還で世界の物流・供給が改善。",enemyBase:2,enemyDistance:0,fatigue:0,rewardGrowth:0},
   "討伐":{
-    desc:"敵集団を排除する。敵数が多い正面戦闘。",
+    desc:"現地の脅威へ対応し、地域の安全を確保する。",
     enemyBase:3,enemyDistance:0,fatigue:0,rewardGrowth:0
   },
   "探索":{
@@ -1932,27 +1923,6 @@ function v4LinkedEscortEvidence(state,q){
   // Real encounter actors must be the same named agent, not an unrelated animal battle.
   return Array.isArray(state.en)&&state.en.length>0&&state.en.every(e=>
     e&&e.v4AgentId===ag.id&&e.v4BattleId===state.v4EncounterBattleId&&Number(e.hp)<=0);
-}
-function v4BeginLinkedEscortBattle(state){
-  // Context is established before enemies are generated. Ordinary random battles remain unlinked.
-  state.v4EncounterAgentId=null;state.v4EncounterAgentVerified=false;
-  state.v4EscortBattleQuestId=null;state.v4EncounterBattleId=null;state.v4EncounterRegion=null;
-  const q=state?.v4Events?.autonomy?.derivedQuests?.find(q=>q&&q.id===state.quest?.derivedId);
-  if(!q||q.status!=='active'||q.dtype!=='護衛輸送'||q.region!==activeRegion(state))return false;
-  const raider=v4LocalAgents(state,q.region,'raider').find(x=>x.status==='active'&&(Number(x.force)||0)>0);
-  if(!raider)return false;
-  const kinds=['山賊弓手','盾持ち傭兵','平原斥候'];
-  const count=Math.max(2,Math.min(6,Math.ceil((Number(raider.force)||12)/6)));
-  const battleId='v4_escort_'+String(q.id)+'_'+String(state.day)+'_'+String(state.clearCount||0);
-  state.en=Array.from({length:count},(_,i)=>{
-    const enemy=makeEnemyUnit(kinds[i%kinds.length],i);
-    enemy.v4AgentId=raider.id;enemy.v4BattleId=battleId;
-    return enemy;
-  });
-  state.v4EncounterAgentId=raider.id;state.v4EncounterAgentVerified=true;
-  state.v4EscortBattleQuestId=q.id;state.v4EncounterBattleId=battleId;state.v4EncounterRegion=q.region;
-  lg('【護衛輸送】現地盗賊勢力（'+raider.id+'）による商隊襲撃を確認。戦闘の成否が護送結果に影響します。');
-  return true;
 }
 function v4MarkDerivedProgress(state,kind){
   if(!state?.quest?.derivedId||!state.away||state.battle)return false;
@@ -3254,39 +3224,8 @@ function durCost(u){return Math.max(0,2-Math.floor(weaponRank(u)/2))}
 function actionEff(u){return weaponRank(u)+Math.floor(catRank(u)/2)}
 function charNeed(lv){return 6+lv*5}
 function isMeleeW(cat){return cat!=="弓"}
-function dist(a,b){return Math.abs(a.cell-b.cell)}
-function laneName(c){return LANES[c]?LANES[c].name:"区画"+c}
-function roleOf(u){return LANES[u.cell]?LANES[u.cell].id:3}
-function formationPri(u){
-  const id=u.cell;
-  if(id===2||id===4)return 3;
-  if(id===1||id===5)return 2;
-  if(id===0||id===6)return 1;
-  return 0;
-}
 function living(arr){return arr.filter(u=>u.hp>0)}
 function findU(id){return S.party.find(u=>u.id===id)||S.en.find(u=>u.id===id)}
-function meleeCells(){
-  const out=[];
-  for(let i=0;i<7;i++){
-    if(S.party.some(u=>u.hp>0&&u.cell===i)&&S.en.some(u=>u.hp>0&&u.cell===i))out.push(i);
-  }
-  return out;
-}
-function inContact(a,b){return a.hp>0&&b.hp>0&&a.side!==b.side&&Math.abs(a.cell-b.cell)<=1}
-function isFrontline(u){
-  const allies=living(u.side==="ally"?S.party:S.en);
-  if(!allies.length)return false;
-  const edge=u.side==="ally"?Math.max(...allies.map(x=>x.cell)):Math.min(...allies.map(x=>x.cell));
-  return u.cell===edge;
-}
-function isBehind(prot,t){
-  if(prot.side!==t.side)return false;
-  return prot.side==="ally"?t.cell<prot.cell:t.cell>prot.cell;
-}
-function canProtect(prot,t){
-  return !!prot&&!!t&&prot.hp>0&&t.hp>0&&prot.side===t.side&&prot.id!==t.id&&dist(prot,t)<=1;
-}
 function lg(msg){
   S.logs.push("[Day "+S.day+"] "+msg);
   if(S.logs.length>400)S.logs.splice(0,S.logs.length-400);
@@ -3356,23 +3295,6 @@ const MON={
   峠道斥候:{hp:8,spd:10,atk:4,def:1,category:"槍",weapon:"峠槍",range:2,behavior:"charger"},
   石壁傭兵:{hp:12,spd:3,atk:4,def:4,category:"片手剣",weapon:"石壁剣",range:1,behavior:"guard"},
 };
-function makeEnemyUnit(kind,i){
-  const d=MON[kind]||MON.ゴブリン;
-  const cells=[4,5,6,4,5,6];
-  return makeUnit({
-    id:"e"+i,name:kind+(i+1),side:"enemy",cell:cells[i]??4,
-    stats:{hp:d.hp,atk:d.atk,def:d.def,spd:d.spd},
-    category:d.category,weaponName:d.weapon,range:d.range,behavior:d.behavior,
-  });
-}
-function makeEnemies(kind,n){
-  return Array.from({length:n},(_,i)=>makeEnemyUnit(kind,i));
-}
-function makeFormationEnemies(name,n,fallbackKind){
-  const form=FORMATIONS[name];
-  if(!Array.isArray(form)||!form.length)return makeEnemies(fallbackKind,n);
-  return Array.from({length:n},(_,i)=>makeEnemyUnit(form[i%form.length],i));
-}
 
 
 function emptyState(){
@@ -3462,13 +3384,6 @@ function attackAbilities(u,intercept){
   return u.abilities.filter(a=>a.kind==="active"&&
     (["斬撃","突き","狙い撃ち"].includes(a.id)||(a.id==="居合"&&intercept))).map(a=>a.id);
 }
-function attackPassives(u,target,intercept){
-  const ids=[];
-  if(u.abilities.some(a=>a.id==="間合い")&&u.weapon.category==="槍"&&dist(u,target)>0)ids.push("間合い");
-  if(u.abilities.some(a=>a.id==="距離補正")&&dist(u,target)>0)ids.push("距離補正");
-  if(intercept&&u.abilities.some(a=>a.id==="見切り"))ids.push("見切り");
-  return ids;
-}
 function defensiveAbilities(u,defending,reduced){
   if(reduced<=0)return [];
   return u.abilities.filter(a=>a.kind==="passive"&&
@@ -3483,431 +3398,34 @@ function xpDef(reduced){const q=1+Math.floor(reduced/4);return{cat:1,ability:q,w
 function xpInt(dmg){const q=2+Math.floor(dmg/5);return{cat:q,ability:q,weapon:q,char:2}}
 
 
-function nearestEnemy(u){
-  const foes=living(u.side==="ally"?S.en:S.party);
-  if(!foes.length)return null;
-  return foes.slice().sort((a,b)=>dist(u,a)-dist(u,b)||a.hp-b.hp)[0];
-}
-function canHit(a,t){return dist(a,t)<=rangeOf(a)}
 
 
 
 
-function enemyTarget(u){
-  const candidates=living(S.party);
-  if(!candidates.length)return null;
-  return candidates.slice().sort((a,b)=>{
-    const da=dist(u,a),db=dist(u,b);
-    if(da!==db)return da-db;
-    const fa=isFrontline(a)?0:1,fb=isFrontline(b)?0:1;
-    if(fa!==fb)return fa-fb;
-    const ta=eff(a).atk+eff(a).spd/2,tb=eff(b).atk+eff(b).spd/2;
-    if(ta!==tb)return tb-ta;
-    return a.hp-b.hp;
-  })[0];
-}
-function heroProtector(){
-  // V1.2: 前衛判定だけで候補を落とさない。生存・到達可能性・防御・HP・位置で最適護衛を選ぶ。
-  const hero=S.party[0];
-  if(!hero||hero.hp<=0)return null;
-  const livingAllies=living(S.party).filter(x=>!x.hero);
-  if(!livingAllies.length)return null;
-  // 既にかばう予定の仲間がいれば重複回避（この関数は候補選定のみ）
-  const scored=livingAllies.map(x=>{
-    const d=dist(x,hero);
-    const st=eff(x);
-    const reachable=d<=3; // 移動で接近可能な範囲
-    const canAct=x.hp>Math.ceil(x.maxHp*.15); // 最低限行動可能
-    const frontBonus=isFrontline(x)?4:0;
-    const adjBonus=d<=1?12:(d===2?6:(d===3?2:0));
-    const defScore=st.def*3;
-    const hpScore=Math.min(x.hp,x.maxHp)*.15;
-    const dangerPenalty=x.hp<=Math.ceil(x.maxHp*.25)?-8:0;
-    let score=-999;
-    if(canAct&&reachable)score=adjBonus+defScore+hpScore+frontBonus+dangerPenalty;
-    return{u:x,score,d};
-  }).filter(o=>o.score>-900);
-  if(!scored.length)return null;
-  scored.sort((a,b)=>b.score-a.score||a.d-b.d||a.u.hp-b.u.hp);
-  return scored[0].u;
-}
-function aiPlan(u){
-  const hero=S.party[0];
-  // 主人公死亡回避を仲間AIの最優先にする。危険時の選定護衛は自己防御より先に行動する。
-  if(u.side==="ally"&&hero&&hero.hp>0&&hero.hp<=Math.ceil(hero.maxHp*.35)){
-    const guard=heroProtector();
-    if(guard&&guard.id===u.id){
-      const d=dist(u,hero);
-      if(d<=1)return{act:"protect",targetId:hero.id,moveDir:u.cell<hero.cell?1:-1,moveSteps:1};
-      // 隣接していない場合は主人公方向へ移動して護衛位置を取る
-      const dir=u.cell<hero.cell?1:-1;
-      return{act:"move",targetId:hero.id,moveDir:dir,moveSteps:canMoveTwo(u)?2:1};
-    }
-    // 護衛専従にならないよう、他メンバーは通常行動を続ける（次善: 接敵阻止は通常AIに任せる）
-  }
-  if(u.hp<=Math.ceil(u.maxHp*.25))
-    return{act:"defend",targetId:u.id,moveDir:u.side==="ally"?1:-1,moveSteps:1};
-  const t=u.side==="enemy"?enemyTarget(u):nearestEnemy(u);
-  if(u.side==="enemy"&&u.behavior==="archer"&&t){
-    if(dist(u,t)<2&&u.cell<6)return{act:"move",targetId:t.id,moveDir:1,moveSteps:1};
-    if(canHit(u,t))return{act:"attack",targetId:t.id,moveDir:-1,moveSteps:1};
-  }
-  if(u.side==="enemy"&&u.behavior==="guard"&&isFrontline(u))
-    return{act:"intercept",targetId:t?t.id:null,moveDir:-1,moveSteps:1};
-  if(t&&canHit(u,t))return{act:"attack",targetId:t.id,moveDir:u.side==="ally"?1:-1,moveSteps:1};
-  const steps=u.behavior==="charger"?2:(canMoveTwo(u)?2:1);
-  return{act:"move",targetId:t?t.id:null,moveDir:u.side==="ally"?1:-1,moveSteps:steps};
-}
-
-
-function planFor(u){
-  if(u.side==="ally"&&(u.hero||u.mode==="指示")){
-    return{act:u.act,targetId:u.targetId,moveDir:u.moveDir,moveSteps:canMoveTwo(u)?u.moveSteps:1};
-  }
-  return aiPlan(u);
-}
-
-
-function priority(u,plan){
-  const st=eff(u);
-  let v=st.spd+actionEff(u);
-  if(plan.act==="defend")v+=3;
-  if(plan.act==="protect")v+=2;
-  if(plan.act==="intercept")v+=interceptBonus(u);
-  const foes=u.side==="ally"?S.en:S.party;
-  if(foes.some(f=>inContact(u,f)))v+=2;
-  if(meleeCells().includes(u.cell))v+=2;
-  if(plan.act==="attack"){
-    const t=findU(plan.targetId);
-    if(t){
-      const d=dist(u,t);
-      v+=d===0?2:-2*d;
-      if(rangeOf(u)>d)v++;
-      if(u.weapon.category==="槍"&&d<=2)v++;
-      v+=abilityRank(u,"間合い");
-    }
-  }
-  if(plan.act==="move"){v+=1;if(plan.moveSteps===2)v-=1}
-  const terrain=LANES[u.cell]&&LANES[u.cell].terrain;
-  if(terrain==="防壁"&&(plan.act==="intercept"||plan.act==="protect"||plan.act==="defend"))v++;
-  v+=R(3);
-  return v;
-}
-
-
-function handleDown(t,deferHeroEnd=false){
-  if(t.hp>0)return;
-  if(t.hero){
-    t.hp=1;
-    if(!S.heroRescuePending){
-      S.res.injury++;
-      uxApplyTotalLoss();
-      lg("主人公戦闘不能。敗北によって所持金・素材・物資・携行武器を失った。生存と世界の記憶は残る。");
-    }
-    S.heroRescuePending=true;
-    if(!deferHeroEnd)S.battle=false;
-    return;
-  }
-  if(S.en.includes(t))lg(t.name+" 撃破。");else lg(t.name+" 戦闘不能。");
-}
-
-
-function interceptCovers(it,dest){
-  if(it.cell===dest)return true;
-  if(Math.abs(it.cell-dest)===1&&isFrontline(it))return true;
-  if(it.side==="ally"&&it.cell===2&&dest<=2)return true;
-  if(it.side==="enemy"&&it.cell===4&&dest>=4)return true;
-  return false;
-}
-
-
-function interceptStrike(interceptor,mover){
-  const si=eff(interceptor),sm=eff(mover);
-  let hit=70+(si.spd-sm.spd)*2+hitBonus(interceptor)+abilityRank(interceptor,"見切り")*4;
-  if(S.party.includes(interceptor))hit-=Math.floor(S.res.fatigue/25)*5;
-  if(interceptor.weapon.durability<=0)hit-=10;
-  hit=cl(hit,35,95);
-  if(1+R(100)>hit){lg(interceptor.name+" の迎撃は外れた（→"+mover.name+"）");return false}
-  const dmg=Math.max(1,si.atk+dmgBonus(interceptor,true)+R(4)-sm.def);
-  mover.hp=Math.max(0,mover.hp-dmg);
-  interceptor.weapon.durability=Math.max(0,interceptor.weapon.durability-durCost(interceptor));
-  if(interceptor.side==="ally")S.res.fatigue=cl(S.res.fatigue+fatigueCost(interceptor),0,100);
-  lg(interceptor.name+" が "+mover.name+" を迎撃 "+dmg+"点");
-  const xp=xpInt(dmg);
-  grantActionXp(interceptor,xp,attackAbilities(interceptor,true).concat(attackPassives(interceptor,mover,true)));
-  handleDown(mover);
-  return true;
-}
-
-
-function tryMove(u,plan,interceptors,contactLocked=new Set()){
-  if(contactLocked.has(u.id)){lg(u.name+" は接敵したため、このターンの移動を停止。");return}
-  const steps=Math.min(plan.moveSteps,canMoveTwo(u)?2:1,2);
-  let pos=u.cell;
-  for(let i=0;i<steps;i++){
-    const next=clampCell(pos+plan.moveDir);
-    if(next===pos)break;
-    const blocker=interceptors.find(it=>it.id!==u.id&&it.side!==u.side&&it.hp>0&&interceptCovers(it,next));
-    if(blocker){
-      const iScore=eff(blocker).spd+interceptBonus(blocker)+formationPri(blocker);
-      const mScore=eff(u).spd+formationPri(u);
-      lg("移動競合 "+u.name+"→"+laneName(next)+" / 持ちこたえ "+blocker.name+"（"+iScore+" vs "+mScore+"）");
-      const hit=interceptStrike(blocker,u);
-      if(!S.battle)return;
-      if(u.hp<=0||iScore>=mScore){lg(u.name+" の移動は阻まれた。");break}
-      if(hit)lg(u.name+" は迎撃を受けつつ "+laneName(next)+" へ踏み込む");
-    }
-    pos=next;
-    const foes=u.side==="ally"?S.en:S.party;
-    if(foes.some(f=>f.hp>0&&f.cell===pos)){
-      contactLocked.add(u.id);
-      foes.filter(f=>f.hp>0&&f.cell===pos).forEach(f=>contactLocked.add(f.id));
-      lg("接敵: "+u.name+" は "+laneName(pos)+" で停止・乱戦");
-      break;
-    }
-  }
-  if(pos!==u.cell){lg(u.name+" が "+laneName(u.cell)+" → "+laneName(pos)+" へ移動");u.cell=pos}
-}
-
-
-function hitChance(atk,def){
-  const sa=eff(atk),sd=eff(def);
-  const d=dist(atk,def),melee=atk.cell===def.cell;
-  let hit=70+(sa.spd-sd.spd)*2+hitBonus(atk);
-  if(atk.side==="ally")hit-=Math.floor(S.res.fatigue/25)*5;
-  if(S.res.weather==="強風"&&atk.weapon.category==="弓")hit-=10;
-  if(S.res.weather==="小雨"&&atk.weapon.category==="弓")hit-=5;
-  if(S.res.weather==="砂塵")hit-=5;
-  if(atk.weapon.durability<=0)hit-=10;
-  if(melee&&isMeleeW(atk.weapon.category))hit+=8;
-  if(melee&&atk.weapon.category==="弓")hit-=10;
-  const terrain=LANES[atk.cell]&&LANES[atk.cell].terrain;
-  if(terrain==="援護"&&atk.weapon.category==="弓")hit+=5+abilityRank(atk,"距離補正")*2;
-  if(abilityRank(atk,"距離補正")>=1)hit+=Math.min(d,2);
-  return cl(hit,35,95);
-}
 
 
 
 
-function resolveMovementBand(group,interceptors,interceptUsed,contactLocked){
-  const movers=group.map(p=>({p,u:findU(p.unitId)}))
-    .filter(x=>x.p.act==="move"&&x.u&&x.u.hp>0&&!contactLocked.has(x.u.id));
-  const startCell=new Map(movers.map(x=>[x.u.id,x.u.cell]));
-  const stepCount=x=>Math.min(x.p.moveSteps,canMoveTwo(x.u)?2:1,2);
-  const maxSteps=Math.max(0,...movers.map(stepCount));
-  for(let step=0;step<maxSteps&&S.battle;step++){
-    const active=movers.filter(x=>x.u.hp>0&&!contactLocked.has(x.u.id)&&step<stepCount(x));
-    if(!active.length)break;
-    const snapshot=new Map([...S.party,...S.en].map(u=>[u.id,u.cell]));
-    const proposed=new Map();
-    for(const x of active){
-      const next=clampCell(x.u.cell+x.p.moveDir);
-      if(next===x.u.cell)continue;
-      let blocked=false;
-      const blocker=interceptors.find(it=>!interceptUsed.has(it.id)&&it.id!==x.u.id&&it.side!==x.u.side&&it.hp>0&&interceptCovers(it,next));
-      if(blocker){
-        interceptUsed.add(blocker.id);
-        const iScore=eff(blocker).spd+interceptBonus(blocker)+formationPri(blocker);
-        const mScore=eff(x.u).spd+formationPri(x.u);
-        lg("移動競合 "+x.u.name+"→"+laneName(next)+" / 持ちこたえ "+blocker.name+"（"+iScore+" vs "+mScore+"）");
-        interceptStrike(blocker,x.u);
-        if(!S.battle)return;
-        if(x.u.hp<=0||iScore>=mScore){blocked=true;lg(x.u.name+" の移動は阻まれた。");}
-      }
-      if(!blocked&&x.u.hp>0)proposed.set(x.u.id,next);
-    }
-    const collided=new Set();
-    const entries=[...proposed.entries()];
-    for(let i=0;i<entries.length;i++)for(let j=i+1;j<entries.length;j++){
-      const [aid,an]=entries[i],[bid,bn]=entries[j];
-      const a=findU(aid),b=findU(bid);
-      if(!a||!b||a.side===b.side||collided.has(aid)||collided.has(bid))continue;
-      const ac=snapshot.get(aid),bc=snapshot.get(bid);
-      if(an===bn||(an===bc&&bn===ac)){
-        const meet=an===bn?an:([ac,bc,an,bn].includes(3)?3:(Math.abs(3-ac)<=Math.abs(3-bc)?ac:bc));
-        a.cell=meet;b.cell=meet;
-        collided.add(aid);collided.add(bid);contactLocked.add(aid);contactLocked.add(bid);
-        lg("接敵: "+a.name+" と "+b.name+" が "+laneName(meet)+" で衝突し乱戦");
-      }
-    }
-    for(const [id,next] of proposed){
-      if(collided.has(id))continue;
-      const u=findU(id);if(u&&u.hp>0)u.cell=next;
-    }
-    // Contact with a stationary or independently-arriving enemy stops further movement.
-    for(const [id] of proposed){
-      if(collided.has(id))continue;
-      const u=findU(id);if(!u||u.hp<=0)continue;
-      const foes=u.side==="ally"?S.en:S.party;
-      const same=foes.filter(f=>f.hp>0&&f.cell===u.cell);
-      if(same.length){
-        contactLocked.add(u.id);same.forEach(f=>contactLocked.add(f.id));
-        lg("接敵: "+u.name+" は "+laneName(u.cell)+" で停止・乱戦");
-      }
-    }
-  }
-  movers.forEach(x=>{
-    const before=startCell.get(x.u.id);
-    if(before==null)return;
-    if(x.u.cell!==before)lg(x.u.name+" が "+laneName(before)+" → "+laneName(x.u.cell)+" へ移動");
-    if(Math.abs(x.u.cell-before)===2&&eff(x.u).spd<8&&abilityRank(x.u,"間合い")>=1)
-      grantXp(x.u,{abilityId:"間合い",ability:1});
-  });
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function syncTargets(){
   const livingEn=living(S.en),livingParty=living(S.party);
   S.party.forEach(u=>{
     if(u.act==="attack"&&!livingEn.some(e=>e.id===u.targetId))u.targetId=livingEn[0]?.id??null;
     if(u.act==="protect"&&!livingParty.some(a=>a.id===u.targetId&&a.id!==u.id))u.targetId=livingParty.find(a=>a.id!==u.id)?.id??null;
   });
-}
-function resolveTurn(){
-  if(!S.battle)return;
-  // Session-only UI receipt: never store in S or persist to Save.
-  const turnCommands=S.party.filter(u=>u.hp>0).map(u=>
-    u.name+"："+(u.hero||u.mode==="指示"?(ACTIONS[u.act]||u.act):"自律（"+(ACTIONS[u.act]||u.act)+"）")+
-    (u.act==="attack"?" → "+(S.en.find(e=>e.id===u.targetId)?.name||"敵を自動選択"):""));
-  const beforeLogTail=S.logs[S.logs.length-1]||null;
-  S.uxLastBattleCommands=S.party.filter(u=>u.hp>0&&(u.hero||u.mode==='指示')).map(u=>({id:u.id,act:u.act,targetId:u.targetId,moveDir:u.moveDir,moveSteps:u.moveSteps}));
-  S.heroRescuePending=false;
-  const v4SkipEnemyTurn=!!S.v4NegTruceTurn;
-  if(v4SkipEnemyTurn){ S.v4NegTruceTurn=false; lg('【交渉】情報交換の約束により敵は今ターン行動しない。'); }
-  syncTargets();
-  const units=[...living(S.party),...living(S.en)];
-  const plans=units.filter(u=>!(v4SkipEnemyTurn&&u.side==='enemy')).map(u=>{
-    const p=planFor(u);
-    if(p.act==="attack"){
-      const t=findU(p.targetId);
-      if(!t||t.hp<=0){const n=nearestEnemy(u);p.targetId=n?n.id:null;}
-    }
-    p.unitId=u.id;p.side=u.side;p.priority=priority(u,p);
-    return p;
-  });
-  const bands={};
-  plans.forEach(p=>{(bands[p.priority]=bands[p.priority]||[]).push(p)});
-  const order=Object.keys(bands).map(Number).sort((a,b)=>b-a);
-  const activatedSupport=[],interceptors=[],interceptUsed=new Set(),defending=new Set(),intercepting=new Set(),loggedMelee=new Set(),contactLocked=new Set();
-
-
-  for(const pri of order){
-    if(!S.battle)break;
-    const group=bands[pri];
-    group.forEach(p=>{
-      const u=findU(p.unitId);if(!u||u.hp<=0)return;
-      if(p.act==="defend"){defending.add(u.id);lg(u.name+" 防御 ["+pri+"]");}
-      if(p.act==="protect"){
-        const t=findU(p.targetId);
-        if(canProtect(u,t)){activatedSupport.push(p);lg(u.name+" が "+t.name+" をかばう ["+pri+"]");}
-        else lg(u.name+" のかばうは距離不足で成立しない ["+pri+"]");
-      }
-      if(p.act==="intercept"){activatedSupport.push(p);intercepting.add(u.id);interceptors.push(u);lg(u.name+" 持ちこたえ／迎撃 ["+pri+"]");}
-    });
-
-
-    resolveMovementBand(group,interceptors,interceptUsed,contactLocked);
-    if(!S.battle)break;
-
-
-    meleeCells().forEach(cell=>{
-      if(loggedMelee.has(cell))return;loggedMelee.add(cell);
-      const names=[...living(S.party),...living(S.en)].filter(u=>u.cell===cell).map(u=>u.name);
-      if(names.length>=2)lg("乱戦: "+laneName(cell)+"（"+names.join("・")+"）");
-    });
-
-
-    const prot=new Map();
-    activatedSupport.forEach(p=>{
-      const u=findU(p.unitId);if(!u||u.hp<=0)return;
-      if(p.act==="protect"){
-        const t=findU(p.targetId);if(canProtect(u,t))prot.set(t.id,u);
-      }
-      if(p.act==="intercept"&&isFrontline(u)){
-        const allies=u.side==="ally"?S.party:S.en;
-        living(allies).forEach(a=>{if(a.id!==u.id&&isBehind(u,a)&&!prot.has(a.id))prot.set(a.id,u);});
-      }
-    });
-
-
-    const pending=[],xpPending=[];
-    group.forEach(p=>{
-      const atk=findU(p.unitId);if(!atk||atk.hp<=0||!S.battle||p.act!=="attack")return;
-      let raw=findU(p.targetId);if(!raw||raw.hp<=0){lg(atk.name+" は対象を失った");return;}
-      const originalDistance=dist(atk,raw),rng=rangeOf(atk);
-      if(originalDistance>rng){lg(atk.name+" → "+raw.name+" 距離不足（"+originalDistance+" / 射程"+rng+"）");return;}
-      const cover=prot.get(raw.id);
-      let target=cover&&cover.hp>0&&canHit(atk,cover)?cover:raw;
-      if(cover&&cover.hp>0&&!canHit(atk,cover))lg(cover.name+" は射程外で "+raw.name+" をかばえない");
-      if(target.hp<=0)target=raw;if(target.hp<=0)return;
-      if(target!==raw)lg(target.name+" が "+raw.name+" をかばう／迎撃");
-      if(1+R(100)>hitChance(atk,target)){lg(atk.name+" → "+target.name+" ミス");return;}
-      const sa=eff(atk),sd=eff(target),melee=atk.cell===target.cell;
-      let dmg=Math.max(1,sa.atk+dmgBonus(atk,intercepting.has(atk.id))+R(4)-sd.def);
-      if(defending.has(target.id)){
-        const before=dmg;
-        dmg=Math.max(1,Math.ceil(dmg/2)-Math.floor(defendRed(target)/2));
-        const xp=xpDef(Math.max(1,before-dmg));
-        if(before>dmg)xpPending.push(()=>grantActionXp(target,xp,defensiveAbilities(target,true,before-dmg)));
-        lg(target.name+" は防御姿勢");
-      }
-      const wall=LANES[target.cell]&&LANES[target.cell].terrain==="防壁"&&(defending.has(target.id)||intercepting.has(target.id));
-      if(wall)dmg=Math.max(1,dmg-1);
-      if(melee&&atk.weapon.category==="弓")dmg=Math.max(1,dmg-1);
-      atk.weapon.durability=Math.max(0,atk.weapon.durability-durCost(atk));
-      if(atk.side==="ally")S.res.fatigue=cl(S.res.fatigue+fatigueCost(atk),0,100);
-      const dealt=Math.min(dmg,target.hp);
-      const xp=xpAtk(dealt,intercepting.has(atk.id),melee);
-      const used=attackAbilities(atk,intercepting.has(atk.id)).concat(attackPassives(atk,target,intercepting.has(atk.id)));
-      xpPending.push(()=>grantActionXp(atk,xp,used));
-      lg(atk.name+" → "+target.name+" "+dmg+"点");
-      pending.push({target,dmg});
-    });
-
-
-    // Same-priority damage is accumulated before down/rescue handling and growth.
-    const damage=new Map();
-    pending.forEach(({target,dmg})=>damage.set(target,(damage.get(target)||0)+dmg));
-    damage.forEach((dmg,target)=>{target.hp=Math.max(0,target.hp-dmg);});
-    damage.forEach((dmg,target)=>handleDown(target,true));
-    xpPending.forEach(gain=>gain());
-
-
-    const allEnemiesDown=S.en.length>0&&S.en.every(e=>e.hp<=0);
-    if(allEnemiesDown){
-      S.battle=false;
-      if(S.quest){
-        if(S.quest.derived){
-          if(!v4MarkDerivedProgress(S,'battle_victory')){
-            lg('【街道の追加依頼】戦闘勝利だけでは依頼達成とは認められません。');
-          }
-        }else S.quest.done=1;
-        const qp=questProfile(S.quest.type);
-        if(qp.rewardGrowth&&!S.quest.branchRewarded){
-          S.party.forEach(u=>u.growthPts+=qp.rewardGrowth);
-          S.quest.branchRewarded=true;
-          lg("採取物の精査で全員に成長ポイント +"+qp.rewardGrowth+"。");
-        }
-      }
-      lg(S.quest?.derived&&!S.quest.done?'戦闘勝利。ただし街道の追加依頼は未達成。':
-        S.heroRescuePending?'相打ち勝利。主人公を救出し、依頼達成。':'戦闘勝利。依頼達成。');
-      break;
-    }
-    if(S.heroRescuePending){S.battle=false;break;}
-  }
-  syncTargets();
-  render();
-  const report=document.getElementById("battleTurnSummary");
-  if(report){
-    const from=beforeLogTail===null?0:S.logs.lastIndexOf(beforeLogTail)+1;
-    const recent=S.logs.slice(from>=0?from:0);
-    const summary=recent.slice(-10).map(x=>x.replace(/^\[Day [^\]]+\] /, ""));
-    report.hidden=false;
-    report.textContent="【確定した行動】\n"+turnCommands.join(" / ")+
-      "\n【今回の結果】\n"+(summary.length?summary.join("\n"):"変化なし（詳細ログを確認）")+
-      "\n【戦闘】"+(S.battle?"継続中":S.quest&&S.quest.done?"勝利・依頼達成":"終了／撤退を確認");
-    report.classList.add("battle-turn-new");
-    report.scrollIntoView({block:"nearest"});
-  }
 }
 
 
@@ -4311,22 +3829,9 @@ function resolveExploration(choice){
     }
     render();return;
   }
-  beginBattleFromExploration();
-}
-function beginBattleFromExploration(){
-  S.party.forEach(u=>{
-    if(u.id==="hero")u.cell=2;else if(u.id==="a1")u.cell=1;else if(u.id==="a2")u.cell=0;
-    u.act="move";u.targetId="e0";u.moveDir=1;u.moveSteps=1;
-  });
-  if(!v4BeginLinkedEscortBattle(S)){
-    S.en=makeFormationEnemies(S.quest.formationName,S.quest.n,S.quest.mon);
-  }
-  if(S.exploration&&S.exploration.battleEdge>0){
-    S.en.forEach(e=>{e.cell=clampCell(e.cell+S.exploration.battleEdge);});
-  }
-  S.phase="battle";S.battle=true;S.v4BattleNegUsed=0;S.v4NegTruceTurn=false;
-  const qp=questProfile(S.quest.type);
-  lg("遭遇。"+S.quest.type+"： "+qp.desc+" 戦闘開始（"+living(S.party).length+"対"+S.en.length+"）。");
+  S.quest.done=1;
+  S.phase='field';
+  lg('現地で対応を完了した。戦闘は発生しなかった。帰還して依頼報酬を精算できます。');
   render();
 }
 function fullRecoverAtTown(){
@@ -7201,8 +6706,6 @@ function setAct(i,v){
 }
 function setMode(i,v){S.party[i].mode=v;render()}
 function setTarget(i,v){S.party[i].targetId=v}
-function setDir(i,v){S.party[i].moveDir=Number(v)}
-function setSteps(i,v){S.party[i].moveSteps=Number(v)}
 
 
 function renderLog(){
@@ -7348,7 +6851,6 @@ function render(){
   document.getElementById("resolve").disabled=!S.battle;
 
 
-  const melee=meleeCells();
   const boardNode=document.getElementById("board");
   const boardTitle=document.getElementById("battleBoardTitle"),boardHelp=document.getElementById("battleBoardHelp");
   if(S.v6Battle){
@@ -7358,24 +6860,10 @@ function render(){
     if(boardHelp)boardHelp.textContent="味方3列・中立2列・敵3列。セルを選び、移動・射程・占有を実座標で判定";
   }else{
   boardNode.className="lanes";
-  boardNode.innerHTML=LANES.map(lane=>{
-    const here=[...S.party,...S.en].filter(u=>u.hp>0&&u.cell===lane.id);
-    const isM=melee.includes(lane.id);
-    const contact=here.some(a=>here.some(b=>inContact(a,b)));
-    return'<div class="lane'+(isM?' melee':'')+'"><div class="ln"><b>'+v17EscapeHtml(lane.name)+'</b>地形 '+v17EscapeHtml(lane.terrain)
-      +(isM?' <span class="badge">乱戦</span>':contact?' <span class="badge">接敵</span>':'')
-      +'</div>'+here.map(u=>{
-        const st=eff(u);
-        return'<div class="chip '+(u.side==="ally"?'ally':'enemy')+'"><b>'+v17EscapeHtml(u.name)+'</b>'
-          +'<div class="hp '+(u.side==="ally"?'ally':'enemy')+'"><i style="width:'+(100*u.hp/u.maxHp)+'%"></i></div>'
-          +'<div class="s">'+u.hp+'/'+u.maxHp+' 射'+rangeOf(u)+' 速'+st.spd+'</div></div>';
-      }).join("")+'</div>';
-  }).join("");
-  if(boardTitle)boardTitle.textContent="7区画戦場";
-  if(boardHelp)boardHelp.textContent="標準移動1区画／高速・間合いで2区画。乱戦・射程・位置を表示";
+  boardNode.innerHTML='<span class="muted">戦闘なし</span>';
+  if(boardTitle)boardTitle.textContent="横視点 8列×3行戦場";
+  if(boardHelp)boardHelp.textContent="戦闘はV6冒険モードでのみ発生します";
   }
-
-
   const livingEn=living(S.en);
   document.getElementById("party").innerHTML=S.party.map((u,i)=>{
     const commanded=!!(u.hero||u.mode==="指示");
@@ -7390,14 +6878,7 @@ function render(){
         +living(S.party).filter(p=>p.id!==u.id).map(p=>'<option value="'+v17EscapeHtml(p.id)+'"'+(u.targetId===p.id?' selected':'')+'>'+v17EscapeHtml(p.name)+'</option>').join("")
         +'</select>';
     }else if(u.act==="move"){
-      extra='<select '+(commanded&&S.battle?"":"disabled")+' onchange="setDir('+i+',this.value)">'
-        +'<option value="1"'+(u.moveDir===1?' selected':'')+'>前進</option>'
-        +'<option value="-1"'+(u.moveDir===-1?' selected':'')+'>後退</option></select>';
-      if(canMoveTwo(u)){
-        extra+='<select '+(commanded&&S.battle?"":"disabled")+' onchange="setSteps('+i+',this.value)">'
-          +'<option value="1"'+(u.moveSteps===1?' selected':'')+'>1区画</option>'
-          +'<option value="2"'+(u.moveSteps===2?' selected':'')+'>2区画（高速）</option></select>';
-      }
+      extra='<span class="s">盤面の空きセルをタップで移動指定</span>';
     }
     return'<div class="u"><div class="row" style="justify-content:space-between"><div><b>'+v17EscapeHtml(u.name)+'</b>'
       +(u.hero?' <span class="s">主人公</span>':'')
@@ -7435,7 +6916,7 @@ function render(){
   document.getElementById("enemies").innerHTML=S.en.length?S.en.map(e=>{
     const st=eff(e);
     return'<div class="u"><div class="row" style="justify-content:space-between"><b>'+v17EscapeHtml(e.name)+'</b><span class="s">'
-      +v17EscapeHtml(S.v6Battle?'座標 '+e.v6x+','+e.v6y:laneName(e.cell))+' / '+v17EscapeHtml(e.behavior)+' / 耐久'+e.weapon.durability+'</span></div><div class="hp enemy"><i style="width:'+(100*e.hp/e.maxHp)+'%"></i></div>'
+      +v17EscapeHtml(S.v6Battle?'座標 '+e.v6x+','+e.v6y:'')+' / '+v17EscapeHtml(e.behavior)+' / 耐久'+e.weapon.durability+'</span></div><div class="hp enemy"><i style="width:'+(100*e.hp/e.maxHp)+'%"></i></div>'
       +'<div class="s">HP '+e.hp+'/'+e.maxHp+' 速'+st.spd+' 射程'+rangeOf(e)+'</div></div>';
   }).join(""):'<span class="muted">戦闘なし</span>';
 
@@ -9477,8 +8958,7 @@ function v6RetreatBattle(){
   if(!S.v6Battle)return;const a=S.v6Adventure;a.resolved[a.at]='retreated';a.ending='retreat';a.alert=cl(a.alert+10,0,100);S.day++;S.res.fatigue=cl(S.res.fatigue+12,0,100);if(S.res.food>0)S.res.food--;if(S.quest)S.quest.done=0;
   S.battle=false;S.en=[];S.v6Battle=null;S.phase='field';lg('戦場から撤退。敗北全ロスはないが、時間・食料・疲労・敵警戒を負担。依頼未達成。');render();
 }
-const v6LegacyResolveTurn=resolveTurn;
-resolveTurn=function(){return S&&S.v6Battle?v6ResolveTurn2D():v6LegacyResolveTurn();};
+function resolveTurn(){if(S&&S.v6Battle)return v6ResolveTurn2D();}
 const v6LegacyReturnTown=returnTown;
 returnTown=function(){
   if(S&&S.v6Battle)return v6RetreatBattle();if(S&&S.v6Adventure&&S.v6Adventure.active){const a=S.v6Adventure,w=S.v6World?.[a.region];if(w)w.revisits=(w.revisits||0)+1;a.active=false;}
@@ -9980,10 +9460,13 @@ function uxBattleSuggest(){
   if(!S?.battle)return;
   for(const u of S.party||[]){
     if(u.hp<=0||!(u.hero||u.mode==='指示'))continue;
-    const enemies=living(S.en).sort((a,b)=>S.v6Battle?v6Distance(u,a)-v6Distance(u,b):dist(u,a)-dist(u,b));
+    if(!S.v6Battle)continue;
+    const enemies=living(S.en).sort((a,b)=>v6Distance(u,a)-v6Distance(u,b));
     const t=enemies[0];if(!t)continue;
-    if((S.v6Battle?v6CanHit(u,t):canHit(u,t))){u.act='attack';u.targetId=t.id;}
-    else {u.act='move';u.targetId=t.id;u.moveDir=u.cell<t.cell?1:-1;u.moveSteps=canMoveTwo(u)?2:1;}
+    if(v6CanHit(u,t)){u.act='attack';u.targetId=t.id;}
+    else {u.act='move';u.targetId=t.id;const dx=Math.sign(t.v6x-u.v6x),dy=Math.sign(t.v6y-u.v6y);
+      const cand=[{x:u.v6x+dx,y:u.v6y},{x:u.v6x,y:u.v6y+dy},{x:u.v6x+dx,y:u.v6y+dy}].find(c=>c.x>=0&&c.x<8&&c.y>=0&&c.y<3&&!v6Occupied(c.x,c.y,u.id));
+      if(cand)u.v6MoveTarget=cand;}
   }
   lg('攻撃・接近の候補をセットした。敵の反撃や危険は保証されません。確認してからターンを実行してください。');render();
 }
@@ -10001,7 +9484,7 @@ function uxRenderBattleForecast(){
   if(!S.battle){el.textContent='';return;}
   const enemies=living(S.en),hero=S.party?.find(x=>x.hero);
   if(!hero){el.textContent='主人公不明。';return;}
-  const threats=enemies.filter(e=>canHit(e,hero)).map(e=>e.name+'（射程'+rangeOf(e)+'）');
+  const threats=(S.v6Battle?enemies.filter(e=>v6CanHit(e,hero)):[]).map(e=>e.name+'（射程'+rangeOf(e)+'）');
   el.textContent='主人公HP '+hero.hp+'/'+hero.maxHp+'。現時点で主人公を射程内に収める敵：'+(threats.join('、')||'なし')+ '。敵は行動順や移動で攻撃範囲が変わります。';
 }
 
@@ -10943,8 +10426,6 @@ function v7BattlePrep(){
    S.en.pop();S.v7Content.nextEnemyReduction=0;lg("誘導餌により敵の一部が逸れ、敵数が1減った。");
  }
 }
-const v7BeginExplore0=beginBattleFromExploration;
-beginBattleFromExploration=function(){v7BeginExplore0.apply(this,arguments);v7BattlePrep();render();};
 const v7BeginV6_0=v6StartBattle;
 v6StartBattle=function(){v7BeginV6_0.apply(this,arguments);v7BattlePrep();render();};
 // Apply the one-shot smoke effect to both the dedicated 8x3 retreat button and the generic return button.
