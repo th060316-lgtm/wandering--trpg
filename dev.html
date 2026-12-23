@@ -6125,9 +6125,10 @@ function ensureInfraLite(state){
   return state.infraLite;
 }
 function ensureLogisticsBands(state){
-  if(state.logisticsBands&&typeof state.logisticsBands==="object")return state.logisticsBands;
-  state.logisticsBands={};
-  for(const r of Object.keys(REGION_PROFILE))state.logisticsBands[r]="normal"; // high|normal|low
+  if(!state.logisticsBands||typeof state.logisticsBands!=="object"||Array.isArray(state.logisticsBands))state.logisticsBands={};
+  for(const r of Object.keys(REGION_PROFILE)){
+    if(!["high","normal","low"].includes(state.logisticsBands[r]))state.logisticsBands[r]="normal";
+  }
   return state.logisticsBands;
 }
 function nationTick(state,days){
@@ -6688,7 +6689,7 @@ function renderNationPanel(){
   }else if(tab==="infra"){
     // Own region and observed regions only; do not expose remote bridges/ports on day one.
     const list=Object.values(S.infraLite.assets).filter(a=>a.region===region||S.regionIntel?.[a.region]?.visited===true);
-    box.innerHTML='<div class="s">物流帯: '+band+" / 宿場注記: "+v17EscapeHtml(inn.note||"なし")+"</div>"
+    box.innerHTML='<div class="s">物流帯: '+v17EscapeHtml(band)+" / 宿場注記: "+v17EscapeHtml(inn.note||"なし")+"</div>"
       +list.map(a=>'<div class="u"><b>'+v17EscapeHtml(a.name)+'</b><div class="s">'+v17EscapeHtml(a.type)+" / "+v17EscapeHtml(a.status)+" / 帯"+v17EscapeHtml(a.capacityBand)
         +(a.repairStage?" / 復旧段階"+v17EscapeHtml(a.repairStage):"")
         +(a.provisional?" / 仮配置":"")
@@ -6969,6 +6970,7 @@ function migrateSave(input){
     }
   }
   if(!next.world||typeof next.world!=="object")throw new Error("世界データが不正");
+  if(!REGION_PROFILE[next.world.region])next.world.region=Object.keys(REGION_PROFILE)[0];
   if(next.battle&&(!next.quest||!next.en.length))throw new Error("戦闘データが不正");
   next.away=typeof next.away==="boolean"?next.away:(next.battle||next.en.length>0);
   if(next.battle)next.away=true;
@@ -8307,12 +8309,22 @@ function simDebugDrought(){
 }
 function simExportSave(){
   const blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download='TRPG_V15_Save.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  a.href=url;a.download='wandering_trpg_save.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function simImportSave(input){
   const file=input.files?.[0];if(!file)return;
+  if(file.size>5*1024*1024){lg('Saveファイル読込失敗。ファイルが大きすぎます（上限5MB）。現在の進行は保持。');input.value='';return;}
+  const before=S,oldWeaponSeq=weaponSeq;
   file.text().then(text=>{
-    const next=migrateSave(JSON.parse(text));S=next;syncTargets();render();lg('Saveファイルを読込。元ファイルとV1.0保存は保持。保存ボタンでV1.5へ保存できる。');
+    const next=migrateSave(JSON.parse(text));
+    S=next;
+    try{
+      v4EnsureState();
+      weaponSeq=Math.max(1,...[...S.party,...S.en].map(u=>Number(u.weapon.id.match(/_w(\d+)$/)?.[1]||0)));
+      syncTargets();render();
+    }catch(e){S=before;weaponSeq=oldWeaponSeq;try{syncTargets();render();}catch(_){}throw e;}
+    save();
+    lg('Saveファイルを読込し、現在の保存領域へ保存した。元ファイルは保持。');
   }).catch(e=>lg('Saveファイル読込失敗。現在の進行は保持：'+e.message)).finally(()=>input.value='');
 }
 function simRender(){
@@ -9197,8 +9209,8 @@ function v6EmergencyReturn(){
 }
 function v6ResolveObjective(kind){
   const a=S.v6Adventure,q=S.quest;if(!a||!q||a.contract?.title!==(q.title||questTitle(q))||a.contract.region!==a.region)return false;
-  if(kind==='survey'&&q.type==='探索'&&!q.done){q.done=1;v6ApplyOutcome('surveyed');lg('依頼地点の経路調査を記録。現在の探索依頼だけが達成になった。');return true;}
-  if(kind==='gather'&&q.type==='採取'&&!q.done){q.v6Gather=(q.v6Gather||0)+1;if(q.v6Gather>=2){q.done=1;v6ApplyOutcome('gathered');lg('指定地域で必要な採取量を確保。現在の採取依頼だけが達成になった。');}else lg('指定素材を一部確保（1/2）。別の進路でもう一度採取が必要。');return true;}
+  if(kind==='survey'&&q.type==='探索'&&!q.done){if(q.derived){if(!v4MarkDerivedProgress(S,'exploration')){lg('【街道の追加依頼】期限・地域・依頼状況を確認してください。');return false;}}else q.done=1;v6ApplyOutcome('surveyed');lg('依頼地点の経路調査を記録。現在の探索依頼だけが達成になった。');return true;}
+  if(kind==='gather'&&q.type==='採取'&&!q.done){q.v6Gather=(q.v6Gather||0)+1;q.uxGatherProgress=Math.max(Number(q.uxGatherProgress)||0,q.v6Gather);if(q.v6Gather>=2){if(q.derived){if(!v4MarkDerivedProgress(S,'gather')){lg('【街道の追加依頼】必要素材・地域・期限を確認してください。');return false;}}else q.done=1;v6ApplyOutcome('gathered');lg('指定地域で必要な採取量を確保。現在の採取依頼だけが達成になった。');}else lg('指定素材を一部確保（1/2）。別の進路でもう一度採取が必要。');return true;}
   return false;
 }
 /* V7: two regional choice encounters per territory, once per route node per journey. */
@@ -9361,6 +9373,14 @@ function v6StartBattle(){
   const primary=questMatch?(q.mon||enemies[0]):(regional[0]||enemies[0]||'ゴブリン');
   const count=Math.max(2,Math.min(5,questMatch?(q.n||3):2+(a.alert>=15?1:0)));
   S.en=Array.from({length:count},(_,i)=>v6MakeEnemy(i===0?primary:(questMatch?enemies[(i-1)%enemies.length]:(i%2?regional[1]||enemies[0]:enemies[i%enemies.length])),i));
+  if(q?.derived){const dq=S.v4Events?.autonomy?.derivedQuests?.find(x=>x&&x.id===q.derivedId);
+    if(dq&&dq.dtype==='護衛輸送'&&dq.region===a.region){
+      const raider=v4LocalAgents(S,a.region,'raider').find(x=>x.status==='active'&&(Number(x.force)||0)>0);
+      if(raider){const battleId='v6_escort_'+String(dq.id)+'_'+String(S.day)+'_'+String(S.clearCount||0);
+        S.en.forEach(e=>{e.v4AgentId=raider.id;e.v4BattleId=battleId;});
+        S.v4EncounterAgentId=raider.id;S.v4EncounterAgentVerified=true;
+        S.v4EscortBattleQuestId=dq.id;S.v4EncounterBattleId=battleId;S.v4EncounterRegion=a.region;}
+    }}
   S.v6Battle={version:1,active:true,turn:1,region:a.region,nodeId:a.at,enemyGroup:primary,objectiveId:questMatch?(a.contract.title+'|'+a.region+'|'+(q.place||'')):null,questMatch:questMatch,rewarded:false,
     obstacles:v7BattleObstacles(a.region)};
   v6PlaceUnits();S.battle=true;S.phase='battle';S.away=true;S.heroRescuePending=false;a.resolved[a.at]='engaged';
@@ -9444,7 +9464,8 @@ function v6ResolveTurn2D(){
 function v6BattleVictory(){
   const b=S.v6Battle,a=S.v6Adventure;if(!b||b.rewarded)return;b.rewarded=true;S.battle=false;a.resolved[b.nodeId]='cleared';v6ApplyOutcome('cleared');
   const hero=S.party.find(u=>u.hero);if(hero&&hero.hp<=0&&S.party.some(u=>!u.hero&&u.hp>0)){const gold=Math.min(5,S.gold||0),food=Math.min(1,S.res.food||0);S.gold-=gold;S.res.food-=food;S.res.injury=cl(S.res.injury+6,0,100);hero.hp=1;S.heroRescuePending=false;lg('仲間だけで勝利。戦後救護で主人公HP1、通貨-'+gold+'、食料-'+food+'、負傷+6。');}
-  if(b.questMatch&&S.quest&&a.contract?.title===(S.quest.title||questTitle(S.quest))&&a.contract.region===b.region&&!S.quest.done){S.quest.done=1;lg('場所・敵集団・依頼IDが一致したため、この依頼だけ達成。');}
+  if(S.quest?.derived&&!S.quest.done){if(v4MarkDerivedProgress(S,'battle_victory'))lg('【街道の追加依頼】護衛輸送の襲撃者を退け、達成証拠を記録した。');else lg('戦闘勝利。ただし街道の追加依頼の達成証拠とは一致しないため依頼は進まない。');}
+  else if(b.questMatch&&S.quest&&a.contract?.title===(S.quest.title||questTitle(S.quest))&&a.contract.region===b.region&&!S.quest.done){S.quest.done=1;lg('場所・敵集団・依頼IDが一致したため、この依頼だけ達成。');}
   else lg('戦闘勝利。ただし現在の依頼条件と一致しないため依頼は進まない。');
   a.ending=b.questMatch?'contract_cleared':'local_threat_cleared';S.en=[];S.v6Battle=null;S.phase='field';render();
 }
@@ -9549,6 +9570,7 @@ function uxFieldSurvey(){
   visitRegion(S,{region,careful:true});
   const place=uxCurrentSite();
   uxLocalProgress('survey');
+  if(S.quest?.derived&&S.quest.type==='探索'&&!S.quest.done)v4MarkDerivedProgress(S,'exploration');
   uxAddJourneyNote('Day'+S.day+'：'+place+'付近の地形と道を調査。知識と地図精度が増した。');
   lg('【現地調査】'+place+'周辺を1日調べた。地域知識+4、精度+3（限界100）。食料と水を消費。');
   uxMaybeEncounter();render();
@@ -10844,6 +10866,7 @@ function v7NormalizeSaveState(state){
  const a=state.v6Adventure;
  for(const [id,q] of Object.entries(c.contracts)){
   if(!isMap(q)||!['active','closed'].includes(q.status)||typeof q.region!=='string'||!REGION_PROFILE[q.region]){delete c.contracts[id];continue;}
+  if(q.status==='closed'&&!['success','partial','retreat'].includes(q.result))q.result='retreat';
   if(q.status!=='active')continue;
   // Old QA-patch Saves use array offsets (which wrap when the event log is capped).
   // Upgrade known offsets when possible; otherwise require new proof while keeping contract active.
@@ -10987,7 +11010,7 @@ function v7RenderContent(){
  host.innerHTML="<h2>V7 地域依頼・補給</h2><p class='s'>地域へ出た後、受注後の地点調査・戦闘勝利・交渉など、依頼目標に一致する行動記録だけを成功報告へ反映します。</p>"+
  "<h3>消耗品を使う</h3><div class='row'>"+V7_CONSUMABLES.map(x=>"<button type='button' onclick='v7UseItem(\""+x.id+"\")'>"+x.name+"（"+S.v7Supply.items[x.id]+"）</button>").join("")+"</div>"+
  "<h3>習得済みレシピ</h3><div class='row'>"+V7_RECIPES.filter(x=>S.v7Supply.recipes[x.id]).map(x=>"<button type='button' onclick='v7Craft(\""+x.id+"\")'>製作："+x.name+"</button>").join("")+"</div>"+
- (away?"<h3>"+region+"の地域依頼</h3><div class='g'>"+contracts.map(q=>{const st=S.v7Content.contracts[q.id];return "<div class='u'><b>"+q.title+"</b><div class='s'>目標："+q.goal+"／"+q.desc+"／成功報酬"+q.reward+"G</div>"+(!st?"<button type='button' onclick='v7AcceptContract(\""+q.id+"\")'>受託</button>":st.status==="active"?"<div class='row'><button onclick='v7ResolveContract(\""+q.id+"\",\"success\")'>成功報告</button><button onclick='v7ResolveContract(\""+q.id+"\",\"partial\")'>部分成功</button><button onclick='v7ResolveContract(\""+q.id+"\",\"retreat\")'>撤退報告</button></div>":"<span class='s'>"+st.result+"済み</span>")+"</div>";}).join("")+"</div>":"<p class='s'>依頼は地域への出発後に表示されます。</p>");
+ (away?"<h3>"+v17EscapeHtml(region)+"の地域依頼</h3><div class='g'>"+contracts.map(q=>{const st=S.v7Content.contracts[q.id];return "<div class='u'><b>"+q.title+"</b><div class='s'>目標："+q.goal+"／"+q.desc+"／成功報酬"+q.reward+"G</div>"+(!st?"<button type='button' onclick='v7AcceptContract(\""+q.id+"\")'>受託</button>":st.status==="active"?"<div class='row'><button onclick='v7ResolveContract(\""+q.id+"\",\"success\")'>成功報告</button><button onclick='v7ResolveContract(\""+q.id+"\",\"partial\")'>部分成功</button><button onclick='v7ResolveContract(\""+q.id+"\",\"retreat\")'>撤退報告</button></div>":"<span class='s'>"+v17EscapeHtml(st.result)+"済み</span>")+"</div>";}).join("")+"</div>":"<p class='s'>依頼は地域への出発後に表示されます。</p>");
 }
 const v7RenderContent0=render;
 render=function(){v7RenderContent0.apply(this,arguments);v7RenderContent();};
